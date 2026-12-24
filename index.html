@@ -238,7 +238,7 @@
         <button type="button" id="admTabUsers" onclick="showAdminTab('users')">👥 المستخدمين</button>
       </div>
 
-      <!-- 1. تبويب تقرير الزيارات ومقارنة المستهدف (من تاريخ إلى تاريخ) -->
+      <!-- 1. تبويب تقرير الزيارات ومقارنة المستهدف -->
       <div id="admStatsPanel">
         <div class="form-row">
           <div class="form-group">
@@ -257,7 +257,7 @@
         <div class="table-wrap" id="admStatsTableWrap"></div>
       </div>
 
-      <!-- 2. تبويب تواجد المنتجات (البرند كامل أو وزن محدد) -->
+      <!-- 2. تبويب تواجد المنتجات -->
       <div id="admAvailPanel" style="display:none;">
         <div class="form-row">
           <div class="form-group">
@@ -304,7 +304,7 @@
         <div class="table-wrap" id="availTableWrap"></div>
       </div>
 
-      <!-- 3. تبويب تحديد المستهدف اليومي لـ 6 أيام الأسبوع (مربوط بجدول users) -->
+      <!-- 3. تبويب تحديد المستهدف اليومي لـ 6 أيام الأسبوع -->
       <div id="admTargetsPanel" style="display:none;">
         <p style="font-size:12px; color:#475569; margin-top:0;">عدّل مستهدف كل منشط لأيام الأسبوع الـ 6 (السبت ← الخميس) ثم اضغط «حفظ كل المستهدفات»:</p>
         <button type="button" class="btn btn-success" onclick="saveAllTargets()">💾 حفظ كل المستهدفات</button>
@@ -312,7 +312,7 @@
         <div class="table-wrap" id="admTargetsTableWrap"></div>
       </div>
 
-      <!-- 4. تبويب إضافة وإدارة المستخدمين (للأدمن فقط) -->
+      <!-- 4. تبويب إضافة وإدارة المستخدمين -->
       <div id="admUsersPanel" style="display:none;">
         <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:12px; margin-bottom:12px;">
           <h4 style="margin:0 0 10px; color:#1e293b;">➕ إضافة مستخدم جديد</h4>
@@ -372,8 +372,8 @@
     const seen = new Set();
     return (list || []).filter(r => {
       const date = String(r.visit_date || '').trim();
-      const prom = String(r.promoter || '').trim().toLowerCase();
-      const sector = String(r.sector || '').trim().toLowerCase();
+      const prom = String(r.promoter || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const sector = String(r.sector || '').trim().toLowerCase().replace(/\s+/g, ' ');
       const client = String(r.client_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
       const key = `${date}|${prom}|${sector}|${client}`;
       if (seen.has(key)) return false;
@@ -953,7 +953,7 @@
     if (tab === 'users') loadAdminUsers();
   }
 
-  // ===== 1. تقرير الزيارات ومقارنة المستهدف (مع منع التكرار حسب التاريخ+المنشط+المنطقة+العميل) =====
+  // ===== 1. تقرير الزيارات ومقارنة المستهدف (شامل كروت مغلق ومؤجل ومتوقف + منع التكرار) =====
   async function loadAdminStats() {
     const fromDate = document.getElementById('admStatsFrom').value;
     const toDate = document.getElementById('admStatsTo').value;
@@ -1015,7 +1015,7 @@
       const visitList = deduplicateVisits(visits || []);
       const regName = activeRegion === 'all' ? 'الصعيد بالكامل (وسط + جنوب)' : (activeRegion === 'center' ? 'وسط الصعيد' : 'جنوب الصعيد');
 
-      let totalTarget = 0, totalAchieved = 0, totalPos = 0;
+      let totalTarget = 0, totalAchieved = 0, totalPos = 0, totalCls = 0, totalPst = 0, totalStp = 0;
       const rangeTitle = fromDate === toDate ? fromDate : `من ${fromDate} إلى ${toDate}`;
       let waText = `📊 *ملخص زيارات ${isSupervisor ? currentUser.supervisor : regName}*\n📅 *الفترة:* ${rangeTitle}\n━━━━━━━━━━━━━━\n`;
 
@@ -1040,17 +1040,21 @@
         rowsHtml += `<tr class="sup-row"><td style="text-align:right;">👨‍💼 ${sup}</td><td>${supTarget}</td><td>${supAch}</td><td>${supPct}%</td><td>${supPos}</td><td>${supCls}</td><td>${supPst}</td><td>${supStp}</td></tr>` + promRows;
         waText += `👨‍💼 *${sup}:* ${supAch}/${supTarget} (${supPct}%) | ✅${supPos} 🚪${supCls} ⏳${supPst} ⛔${supStp}\n`;
         totalTarget += supTarget; totalAchieved += supAch; totalPos += supPos;
+        totalCls += supCls; totalPst += supPst; totalStp += supStp;
       }
 
       rowsHtml += `</tbody></table>`;
       const totalPct = totalTarget > 0 ? Math.round((totalAchieved / totalTarget) * 100) : 0;
-      waText += `━━━━━━━━━━━━━━\n🏆 *الإجمالي:* ${totalAchieved}/${totalTarget} (${totalPct}%)`;
+      waText += `━━━━━━━━━━━━━━\n🏆 *الإجمالي:* ${totalAchieved}/${totalTarget} (${totalPct}%)\n✅ *إيجابي:* ${totalPos} | 🚪 *مغلق:* ${totalCls} | ⏳ *مؤجل:* ${totalPst} | ⛔ *متوقف:* ${totalStp}`;
       lastAdminStatsText = waText;
 
       cards.innerHTML = `
         <div class="stat-card"><div class="stat-num">${totalAchieved}/${totalTarget}</div><div class="stat-lbl">المحقق / المستهدف</div></div>
         <div class="stat-card"><div class="stat-num">${totalPct}%</div><div class="stat-lbl">نسبة الإنجاز</div></div>
-        <div class="stat-card"><div class="stat-num">${totalPos}</div><div class="stat-lbl">إيجابي</div></div>`;
+        <div class="stat-card"><div class="stat-num" style="color:#16a34a;">${totalPos}</div><div class="stat-lbl">إيجابي</div></div>
+        <div class="stat-card"><div class="stat-num" style="color:#d97706;">${totalCls}</div><div class="stat-lbl">مغلق</div></div>
+        <div class="stat-card"><div class="stat-num" style="color:#0284c7;">${totalPst}</div><div class="stat-lbl">مؤجل</div></div>
+        <div class="stat-card"><div class="stat-num" style="color:#dc2626;">${totalStp}</div><div class="stat-lbl">متوقف</div></div>`;
       wrap.innerHTML = rowsHtml;
     } catch (err) {
       loader.style.display = 'none';
@@ -1063,7 +1067,7 @@
     navigator.clipboard.writeText(lastAdminStatsText).then(() => alert('تم نسخ ملخص التقرير بنجاح!'));
   }
 
-  // ===== 2. تقرير تواجد المنتجات (مع منع التكرار حسب التاريخ+المنشط+المنطقة+العميل) =====
+  // ===== 2. تقرير تواجد المنتجات (وزن واحد متوفر = البرند متواجد every) =====
   async function loadAvailabilityReport() {
     const fromDate = document.getElementById('availFrom').value;
     const toDate = document.getElementById('availTo').value;
@@ -1108,9 +1112,10 @@
         return;
       }
 
+      // كل الأوزان ناقصة = غير متواجد | وزن واحد على الأقل متوفر = متواجد
       const isMissing = (visit) => {
         const sel = visit.selected_items || {};
-        return targetItems.some(it => (sel[it.col] || []).includes(it.val));
+        return targetItems.every(it => (sel[it.col] || []).includes(it.val));
       };
 
       const totalClients = positives.length;
@@ -1160,7 +1165,7 @@
     navigator.clipboard.writeText(lastAvailText).then(() => alert('تم نسخ تقرير تواجد المنتج بنجاح!'));
   }
 
-  // ===== 3. تحديد المستهدف اليومي لـ 6 أيام الأسبوع (مربوط بجدول users الفعلي) =====
+  // ===== 3. تحديد المستهدف اليومي لـ 6 أيام الأسبوع =====
   async function loadAdminTargets() {
     const loader = document.getElementById('admTargetsLoader');
     const wrap = document.getElementById('admTargetsTableWrap');
@@ -1251,7 +1256,7 @@
     }
   }
 
-  // ===== 4. إدارة المستخدمين (تعديل وحذف مرتبط تلقائياً بكل القوائم والمستهدفات) =====
+  // ===== 4. إدارة المستخدمين =====
   function updateAdminUserDropdowns() {
     const reg = document.getElementById('newRegion').value;
     const supSel = document.getElementById('newSupervisor');
@@ -1536,7 +1541,6 @@
     }
   }
 
-  // تمام زيارات المنشط اليومي (مع منع التكرار حسب التاريخ+المنشط+المنطقة+العميل)
   async function generateDailySummary() {
     const prom = document.getElementById('histPromoter').value;
     const dateVal = document.getElementById('histDate').value;
@@ -1582,7 +1586,6 @@
     }
   }
 
-  // تصدير الإكسيل (مع منع التكرار حسب التاريخ+المنشط+المنطقة+العميل)
   async function exportToExcel() {
     const dateVal = document.getElementById('histDate').value;
     if (!dateVal) { alert('اختر التاريخ أولاً'); return; }
