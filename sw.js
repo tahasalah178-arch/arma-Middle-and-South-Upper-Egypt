@@ -1,4 +1,4 @@
-const CACHE_NAME = 'arma-sales-v9';
+const CACHE_NAME = 'arma-sales-v10';
 const FILES_TO_CACHE = ['./', './index.html'];
 
 self.addEventListener('install', (event) => {
