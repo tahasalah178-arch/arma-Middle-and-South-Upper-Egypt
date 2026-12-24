@@ -710,8 +710,8 @@
       document.getElementById('editBanner').style.display = 'none';
       showView('result');
 
-      // شغّل الرفع في الخلفية فوراً بدون تعطيل المنشط
-      processPendingQueue();
+      // تأخير بسيط جداً للرفع في الخلفية حتى تظهر الشاشة فوراً
+      setTimeout(processPendingQueue, 500);
       return;
     }
 
@@ -960,6 +960,13 @@
   window.addEventListener('online', processPendingQueue);
   setInterval(processPendingQueue, 15000);
   setTimeout(() => { updateSyncBanner(); processPendingQueue(); }, 2000);
+
+  // تسجيل Service Worker لنسخة GitHub Pages
+  if ('serviceWorker' in navigator && !location.hostname.includes('script.google.com')) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
 </script>
 
 </body>
