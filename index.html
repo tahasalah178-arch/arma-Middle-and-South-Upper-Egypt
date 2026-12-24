@@ -74,7 +74,7 @@
 <body>
 
 <div class="container">
-  <h2>📋 متابعة زيارات ونواقص العملاء - الصعيد <small style="color:#16a34a">(نسخة 2)</small></h2>
+  <h2>📋 متابعة زيارات ونواقص العملاء - الصعيد <small style="color:#16a34a">(نسخة 3)</small></h2>
 
   <!-- شاشة تسجيل الدخول -->
   <div id="loginSection" class="login-box">
@@ -1902,14 +1902,26 @@
   async function processPendingQueue() {
     if (isSyncingQueue) return;
     const queue = getPendingQueue(); if (queue.length === 0) return;
-    isSyncingQueue = true; const remaining = [];
-    for (let i = 0; i < queue.length; i++) {
+    isSyncingQueue = true;
+    const done = [];
+    const content = r => JSON.stringify([r.visit_status, r.asc1_unit, r.asc2_unit, r.notes,
+      Object.entries(r.selected_items || {}).sort()]);
+    for (const item of queue) {
       try {
-        const { error } = await db.from('visits').upsert([queue[i].record], { onConflict: 'client_uid', ignoreDuplicates: true });
-        if (error) remaining.push(queue[i]);
-      } catch (err) { remaining.push(queue[i]); }
+        const r = item.record;
+        const found = await db.from('visits').select('*')
+          .eq('visit_date', r.visit_date).eq('promoter', r.promoter).eq('sector', r.sector);
+        if (found.error) continue;
+        // نسخة مطابقة موجودة بالفعل: لا ترفعها مرة أخرى
+        if ((found.data || []).some(x => normalizeDupKey(x) === normalizeDupKey(r) && content(x) === content(r))) {
+          done.push(item.id); continue;
+        }
+        const { error } = await db.from('visits').upsert([r], { onConflict: 'client_uid', ignoreDuplicates: true });
+        if (!error) done.push(item.id);
+      } catch (err) {}
     }
-    savePendingQueue(remaining); isSyncingQueue = false;
+    savePendingQueue(getPendingQueue().filter(q => !done.includes(q.id)));
+    isSyncingQueue = false;
   }
   window.addEventListener('online', processPendingQueue);
   setInterval(processPendingQueue, 15000);
@@ -1933,11 +1945,19 @@
     try {
       const { data, error } = await db.from('visits').select('*')
         .eq('visit_date', rec.visit_date).eq('promoter', rec.promoter).eq('sector', rec.sector);
-      if (error) return null;
+      if (error) return undefined;
       const key = normalizeDupKey(rec);
       return (data || []).find(r => String(r.id) !== String(excludeId) && normalizeDupKey(r) === key) || null;
-    } catch (e) { return null; }
+    } catch (e) { return undefined; }
   }
+
+  // سجل على الجهاز بعملاء اليوم، للفحص عند انقطاع الشبكة
+  const SEEN = 'armaSavedKeys';
+  function seen() {
+    try { return JSON.parse(localStorage.getItem(SEEN) || '[]').filter(k => k.startsWith(getTodayISO())); }
+    catch (e) { return []; }
+  }
+  function remember(key) { localStorage.setItem(SEEN, JSON.stringify([...new Set([...seen(), key])])); }
 
   // ===== منع تسجيل نفس العميل مرتين =====
   const form = document.getElementById('shortageForm');
@@ -1973,6 +1993,11 @@
       // عند التعديل نفحص فقط لو تغير الاسم أو المنشط أو المحافظة
       if (!original || normalizeDupKey(original) !== key) {
         const dup = await findSaved(rec, editId);
+        if (dup) remember(key);
+        if (dup === undefined && !editId && seen().includes(key)) {
+          alert('هذا العميل مسجل بالفعل اليوم. تعديل بياناته يحتاج اتصالاً بالشبكة.');
+          return;
+        }
         if (dup) {
           if (confirm(`العميل "${dup.client_name}" مسجل بالفعل في هذا اليوم.\nهل تريد فتح السجل لتعديله؟ (البيانات المكتوبة الآن ستُستبدل بالمحفوظة)`)) {
             lastHistoryList = [dup];
@@ -1985,6 +2010,7 @@
       await baseSubmit.call(form, e);
 
       if (document.getElementById('resultSection').style.display === 'block') {
+        remember(key);
         if (!editId) {
           // ربط "تعديل البيانات" بالسجل الذي تم حفظه
           const saved = await findSaved(rec, null);
