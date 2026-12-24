@@ -44,6 +44,7 @@
     .alert-success { background: #dcfce7; color: #166534; padding: 10px; border-radius: 8px; text-align: center; font-weight: bold; margin-bottom: 10px; }
     .alert-error { background: #fee2e2; color: #991b1b; padding: 10px; border-radius: 8px; text-align: center; font-size: 13px; font-weight: bold; margin-top: 10px; display: none; }
     .edit-banner { display: none; background: #fef3c7; color: #92400e; padding: 8px 12px; border-radius: 8px; font-size: 13px; font-weight: bold; text-align: center; margin-bottom: 12px; border: 1px solid #fcd34d; }
+    .sync-banner { display: none; background: #fef3c7; color: #92400e; padding: 8px 12px; border-radius: 8px; font-size: 13px; font-weight: bold; text-align: center; margin-bottom: 10px; border: 1px solid #fcd34d; }
     .loader { display: none; text-align: center; margin: 10px 0; color: #1a73e8; font-weight: bold; }
     .history-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; margin-bottom: 10px; background: #f8fafc; }
     .history-title { font-weight: bold; color: #1e293b; font-size: 15px; margin-bottom: 4px; }
@@ -78,6 +79,11 @@
     <div class="user-bar">
       <span id="userInfoText">👤 ...</span>
       <button type="button" class="logout-btn" onclick="logout()">خروج</button>
+    </div>
+
+    <!-- شريط تنبيه الزيارات المنتظرة في طابور الحفظ المحلي -->
+    <div id="syncBanner" class="sync-banner">
+      ⏳ يوجد (<span id="pendingCount">0</span>) زيارة محفوظة على جهازك جاري رفعها تلقائياً للشيت...
     </div>
 
     <div class="region-switch" id="regionSwitch">
@@ -367,6 +373,106 @@
     }
   };
 
+  function buildLocalWhatsAppMessage(data) {
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    const dateStr = `${dd}-${mm}-${yyyy}`;
+
+    let message = `🏪 *العميل: ${data.clientName} (${data.channel})*\n`;
+    message += `━━━━━━━━━━━━━━\n`;
+    message += `📍 *المنطقة:* ${data.sector}\n`;
+    message += `👤 *المنشط:* ${data.promoter}\n`;
+    message += `👨‍💼 *المشرف:* ${data.supervisor}\n`;
+    message += `📅 *التاريخ:* ${dateStr}\n\n`;
+
+    const formatSection = (catsObj) => {
+      let text = '';
+      for (const [groupName, cols] of Object.entries(catsObj)) {
+        let groupLines = '';
+        cols.forEach(c => {
+          const items = (data.selectedItems && data.selectedItems[c.col]) || [];
+          const filtered = c.filter ? items.filter(it => c.filter.includes(it)) : items;
+          if (filtered.length > 0) {
+            groupLines += `  • ${c.label}: ${filtered.join('، ')}\n`;
+          }
+        });
+        if (groupLines) text += `${groupName}:\n${groupLines}`;
+      }
+      return text;
+    };
+
+    const asc1Map = {
+      "🧺 العناية بالمنسوجات": [
+        { col: "البودر العادي", label: "البودر العادي" },
+        { col: "البودر اوتوماتيك", label: "البودر اوتوماتيك" },
+        { col: "الجيل عادي", label: "الجيل عادي" },
+        { col: "الجيل اوتوماتك", label: "الجيل اوتوماتك" },
+        { col: "منعم ملابس", label: "منعم ملابس" },
+        { col: "بركس كلور", label: "بركس كلور" },
+        { col: "بركس", label: "مزيل بقع", filter: ["بركس مزيل بقع ٣٠ج", "بركس مزيل بقع ٥٠٠جرام"] }
+      ],
+      "🧴 العناية الشخصية": [
+        { col: "الصابون", label: "الصابون" },
+        { col: "هاند وواش", label: "هاند وواش" },
+        { col: "شامبو جوي", label: "شامبو جوي" },
+        { col: "بلسم جوي", label: "بلسم جوي" },
+        { col: "شور جيل", label: "شور جيل" }
+      ],
+      "🏠 العناية بالمنزل": [
+        { col: "سائل اطباق", label: "سائل اطباق" },
+        { col: "بركس ارضيات", label: "بركس ارضيات" },
+        { col: "بركس حمامات", label: "بركس حمامات" },
+        { col: "بركس", label: "بركس (زجاج / متعدد)", filter: ["بركس زجاج", "بريكس متعدد"] }
+      ]
+    };
+
+    const asc2Map = {
+      "🧺 العناية بالمنسوجات": [
+        { col: "باهي عادي", label: "باهي عادي" },
+        { col: "باهي اوتوماتيك", label: "باهي اوتوماتيك" },
+        { col: "باهي جيل", label: "باهي جيل" }
+      ],
+      "🧴 العناية الشخصية": [
+        { col: "صابون", label: "صابون" },
+        { col: "شاور", label: "شاور" },
+        { col: "هاند واش", label: "هاند واش" },
+        { col: "البدي اسبلاش", label: "البدي اسبلاش" }
+      ],
+      "🏠 العناية بالمنزل": [
+        { col: "سائل اطباق 2", label: "سائل اطباق 2" }
+      ]
+    };
+
+    const asc1Text = formatSection(asc1Map);
+    const asc2Text = formatSection(asc2Map);
+    const statusText = String(data.visitStatus || '');
+    const isPositive = statusText.includes('ايجاب') || statusText.includes('إيجاب');
+
+    if (asc1Text || asc2Text || isPositive) {
+      message += `⚠️ *النواقص المسجلة:*\n`;
+      if (asc1Text) {
+        message += `\n*نواقص ASC1*${data.asc1Units ? ' - وحدة ' + data.asc1Units : ''}:\n${asc1Text}`;
+      } else if (isPositive && data.asc1Units) {
+        message += `\n*ASC1 - وحدة ${data.asc1Units}:* لا يوجد نواقص ❤️\n`;
+      } else if (isPositive) {
+        message += `\n*ASC1:* لا يوجد نواقص ❤️\n`;
+      }
+
+      if (asc2Text) {
+        message += `\n*نواقص ASC2*${data.asc2Units ? ' - وحدة ' + data.asc2Units : ''}:\n${asc2Text}`;
+      } else if (isPositive && data.asc2Units) {
+        message += `\n*ASC2 - وحدة ${data.asc2Units}:* لا يوجد نواقص ❤️\n`;
+      } else if (isPositive) {
+        message += `\n*ASC2:* لا يوجد نواقص ❤️\n`;
+      }
+    }
+
+    if (data.notes) message += `\n📝 *ملاحظات:* ${data.notes}`;
+    return message;
+  }
+
   async function apiCall(payload) {
     const res = await fetch(API_URL, {
       method: 'POST',
@@ -599,7 +705,7 @@
       const res = await apiCall({ action: 'submit', regionKey: activeRegion, data: formData });
       btn.disabled = false;
       loader.style.display = 'none';
-      if (res.success) {
+      if (res && res.success) {
         currentRowIndex = res.rowIndex;
         generatedMessage = res.message;
         document.getElementById('messageOutput').textContent = generatedMessage;
@@ -609,12 +715,24 @@
         document.getElementById('editBanner').style.display = 'none';
         showView('result');
       } else {
-        alert('خطأ: ' + res.error);
+        addToPendingQueue(activeRegion, formData);
+        generatedMessage = buildLocalWhatsAppMessage(formData);
+        document.getElementById('messageOutput').textContent = generatedMessage;
+        document.getElementById('successMsg').textContent =
+          '⏳ تم حفظ الزيارة مؤقتاً على موبايلك (السيرفر مشغول)، وسيتم رفعها تلقائياً للشيت خلال ثوانٍ!';
+        document.getElementById('editBanner').style.display = 'none';
+        showView('result');
       }
     } catch (err) {
       btn.disabled = false;
       loader.style.display = 'none';
-      alert('خطأ في الاتصال بالسيرفر، يرجى المحاولة مرة أخرى.');
+      addToPendingQueue(activeRegion, formData);
+      generatedMessage = buildLocalWhatsAppMessage(formData);
+      document.getElementById('messageOutput').textContent = generatedMessage;
+      document.getElementById('successMsg').textContent =
+        '📴 لا يوجد اتصال بالإنترنت حالياً — تم حفظ الزيارة على جهازك وسيتم رفعها تلقائياً عند عودة النت!';
+      document.getElementById('editBanner').style.display = 'none';
+      showView('result');
     }
   };
 
@@ -640,7 +758,7 @@
       }
 
       let reports = res.reports;
-      if (currentUser && (currentUser.role || '').toLowerCase() === 'supervisor' && !prom) {
+      if (currentUser && (currentUser.role || 'user').toLowerCase() === 'supervisor' && !prom) {
         reports = reports.filter(r => r.supervisor === currentUser.supervisor);
       }
 
@@ -773,6 +891,80 @@
     document.getElementById('submitBtn').textContent = 'حفظ وإظهار رسالة النواقص';
     showView('form');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // ==========================================
+  // نظام طابور الحفظ المحلي والمزامنة التلقائية (Offline Queue)
+  // ==========================================
+  const QUEUE_KEY = 'armaPendingQueue';
+  let isSyncingQueue = false;
+
+  function getPendingQueue() {
+    try {
+      return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function savePendingQueue(list) {
+    localStorage.setItem(QUEUE_KEY, JSON.stringify(list));
+    updateSyncBanner();
+  }
+
+  function addToPendingQueue(regionKey, formData) {
+    const queue = getPendingQueue();
+    queue.push({
+      id: Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      regionKey: regionKey,
+      data: formData,
+      savedAt: new Date().toLocaleTimeString('ar-EG')
+    });
+    savePendingQueue(queue);
+  }
+
+  function updateSyncBanner() {
+    const banner = document.getElementById('syncBanner');
+    const countSpan = document.getElementById('pendingCount');
+    if (!banner || !countSpan) return;
+    const count = getPendingQueue().length;
+    countSpan.textContent = count;
+    banner.style.display = count > 0 ? 'block' : 'none';
+  }
+
+  async function processPendingQueue() {
+    if (isSyncingQueue) return;
+    const queue = getPendingQueue();
+    if (queue.length === 0) return;
+
+    isSyncingQueue = true;
+    const remaining = [];
+
+    for (let i = 0; i < queue.length; i++) {
+      const item = queue[i];
+      try {
+        const res = await apiCall({ action: 'submit', regionKey: item.regionKey, data: item.data });
+        if (!res || !res.success) {
+          remaining.push(item);
+        }
+      } catch (err) {
+        remaining.push(item);
+      }
+    }
+
+    savePendingQueue(remaining);
+    isSyncingQueue = false;
+  }
+
+  window.addEventListener('online', processPendingQueue);
+  setInterval(processPendingQueue, 15000);
+  setTimeout(() => { updateSyncBanner(); processPendingQueue(); }, 2000);
+
+  // تسجيل Service Worker ليعمل التطبيق حتى مع انقطاع الإنترنت وإعادة التحميل
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
   }
 </script>
 
