@@ -74,7 +74,7 @@
 <body>
 
 <div class="container">
-  <h2>📋 متابعة زيارات ونواقص العملاء - الصعيد <small style="color:#16a34a">(نسخة 3)</small></h2>
+  <h2>📋 متابعة زيارات ونواقص العملاء - الصعيد <small style="color:#16a34a">(نسخة 5)</small></h2>
 
   <!-- شاشة تسجيل الدخول -->
   <div id="loginSection" class="login-box">
@@ -498,13 +498,15 @@
 
   async function syncTeamsFromUsers() {
     try {
-      const { data: usersList, error } = await db
+      let { data: usersList, error } = await db
         .from('users')
         .select('username, role, region, supervisor, promoter')
         .eq('role', 'user')
         .order('supervisor', { ascending: true });
 
-      if (error) throw error;
+      // من غير شبكة: استخدم آخر قائمة محفوظة على الجهاز، وإلا القوائم المدمجة في الكود
+      if (error) usersList = JSON.parse(localStorage.getItem('armaUsersCache') || '[]');
+      else localStorage.setItem('armaUsersCache', JSON.stringify(usersList || []));
 
       const fresh = { center: {}, south: {} };
       (usersList || []).forEach(u => {
@@ -1944,7 +1946,8 @@
   async function findSaved(rec, excludeId) {
     try {
       const { data, error } = await db.from('visits').select('*')
-        .eq('visit_date', rec.visit_date).eq('promoter', rec.promoter).eq('sector', rec.sector);
+        .eq('visit_date', rec.visit_date).eq('promoter', rec.promoter).eq('sector', rec.sector)
+        .neq('client_name', '_' + Date.now());
       if (error) return undefined;
       const key = normalizeDupKey(rec);
       return (data || []).find(r => String(r.id) !== String(excludeId) && normalizeDupKey(r) === key) || null;
@@ -1994,7 +1997,7 @@
       if (!original || normalizeDupKey(original) !== key) {
         const dup = await findSaved(rec, editId);
         if (dup) remember(key);
-        if (dup === undefined && !editId && seen().includes(key)) {
+        if (!editId && seen().includes(key) && (dup === undefined || !navigator.onLine)) {
           alert('هذا العميل مسجل بالفعل اليوم. تعديل بياناته يحتاج اتصالاً بالشبكة.');
           return;
         }
