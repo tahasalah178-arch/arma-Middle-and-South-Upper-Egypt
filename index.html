@@ -1920,5 +1920,143 @@
   }
 </script>
 
+<script>
+(function () {
+  const norm = s => String(s || '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ').trim().toLowerCase();
+  // مقارنة الأسماء مع تجاهل اختلاف الهمزات والتاء المربوطة والياء
+  normalizeDupKey = r => [r.visit_date, norm(r.promoter), norm(r.sector), norm(r.client_name)].join('|');
+
+  const val = id => document.getElementById(id).value;
+
+  async function findSaved(rec, excludeId) {
+    try {
+      const { data, error } = await db.from('visits').select('*')
+        .eq('visit_date', rec.visit_date).eq('promoter', rec.promoter).eq('sector', rec.sector);
+      if (error) return null;
+      const key = normalizeDupKey(rec);
+      return (data || []).find(r => String(r.id) !== String(excludeId) && normalizeDupKey(r) === key) || null;
+    } catch (e) { return null; }
+  }
+
+  // ===== منع تسجيل نفس العميل مرتين =====
+  const form = document.getElementById('shortageForm');
+  const baseSubmit = form.onsubmit;
+  let busy = false;
+
+  form.onsubmit = async function (e) {
+    e.preventDefault();
+    if (busy) return;
+    busy = true;
+    const btn = document.getElementById('submitBtn');
+    btn.disabled = true;
+    try {
+      const editId = currentEditId;
+      let original = null;
+      if (editId) {
+        const { data } = await db.from('visits').select('*').eq('id', editId).maybeSingle();
+        original = data;
+      }
+      const rec = {
+        visit_date: original ? original.visit_date : getTodayISO(),
+        promoter: val('promoter'), sector: val('sector'), client_name: val('clientName')
+      };
+      const key = normalizeDupKey(rec);
+
+      // زيارة محفوظة على الجهاز ولم تُرفع بعد
+      const queue = getPendingQueue();
+      if (!editId && queue.some(q => normalizeDupKey(q.record) === key)) {
+        if (!confirm('هذا العميل محفوظ على جهازك ولم يُرفع بعد. هل تستبدله بالبيانات الحالية؟')) return;
+        savePendingQueue(queue.filter(q => normalizeDupKey(q.record) !== key));
+      }
+
+      // عند التعديل نفحص فقط لو تغير الاسم أو المنشط أو المحافظة
+      if (!original || normalizeDupKey(original) !== key) {
+        const dup = await findSaved(rec, editId);
+        if (dup) {
+          if (confirm(`العميل "${dup.client_name}" مسجل بالفعل في هذا اليوم.\nهل تريد فتح السجل لتعديله؟ (البيانات المكتوبة الآن ستُستبدل بالمحفوظة)`)) {
+            lastHistoryList = [dup];
+            loadReportToEdit(0);
+          }
+          return;
+        }
+      }
+
+      await baseSubmit.call(form, e);
+
+      if (document.getElementById('resultSection').style.display === 'block') {
+        if (!editId) {
+          // ربط "تعديل البيانات" بالسجل الذي تم حفظه
+          const saved = await findSaved(rec, null);
+          if (saved) currentEditId = saved.id;
+        } else if (original) {
+          // التعديل لا يغير تاريخ ووقت الزيارة الأصلي
+          await db.from('visits').update({ visit_date: original.visit_date, visit_time: original.visit_time }).eq('id', editId);
+        }
+      }
+    } finally {
+      busy = false;
+      btn.disabled = false;
+    }
+  };
+
+  // عرض تقرير سابق يملأ النموذج أيضاً حتى يكون التعديل صحيحاً
+  const baseView = viewHistoryReport;
+  viewHistoryReport = function (idx) { loadReportToEdit(idx); baseView(idx); };
+
+  // ===== تحديد وحذف عدة تكرارات مرة واحدة =====
+  const baseDupes = loadPotentialDuplicates;
+  loadPotentialDuplicates = async function () {
+    await baseDupes();
+    const wrap = document.getElementById('admDupesWrap');
+    const cards = wrap.querySelectorAll('.history-card');
+    if (!cards.length) return;
+
+    cards.forEach(card => {
+      card.querySelectorAll('button[onclick^="deleteDuplicateRow"]').forEach((b, i) => {
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'dup-check';
+        cb.value = b.getAttribute('onclick').split("'")[1];
+        if (i > 0) cb.dataset.extra = '1';
+        cb.style.cssText = 'width:22px;height:22px;flex:none;';
+        b.parentElement.prepend(cb);
+      });
+    });
+
+    const bar = document.createElement('div');
+    bar.style.cssText = 'display:flex;gap:8px;margin-bottom:10px;';
+    bar.innerHTML = '<button type="button" class="btn btn-warning">☑️ تحديد كل النسخ الزائدة</button>' +
+      '<button type="button" class="btn btn-danger" disabled>🗑️ حذف المحدد (0)</button>';
+    const [selectBtn, deleteBtn] = bar.querySelectorAll('button');
+    wrap.prepend(bar);
+
+    const refresh = () => {
+      const n = wrap.querySelectorAll('.dup-check:checked').length;
+      deleteBtn.textContent = `🗑️ حذف المحدد (${n})`;
+      deleteBtn.disabled = n === 0;
+    };
+    wrap.querySelectorAll('.dup-check').forEach(cb => cb.onchange = refresh);
+
+    selectBtn.onclick = () => {
+      wrap.querySelectorAll('.dup-check').forEach(cb => cb.checked = cb.dataset.extra === '1');
+      refresh();
+    };
+
+    deleteBtn.onclick = async () => {
+      const ids = [...wrap.querySelectorAll('.dup-check:checked')].map(cb => cb.value);
+      const allSelected = [...cards].some(c => !c.querySelector('.dup-check:not(:checked)'));
+      let msg = `تأكيد حذف (${ids.length}) سجل نهائياً؟`;
+      if (allSelected) msg += '\n⚠️ تنبيه: حددت كل النسخ لعميل واحد على الأقل، ولن يتبقى له أي سجل.';
+      if (!confirm(msg)) return;
+      deleteBtn.disabled = true;
+      const { error } = await db.from('visits').delete().in('id', ids);
+      if (error) alert('❌ تعذر الحذف: ' + error.message);
+      loadPotentialDuplicates();
+    };
+  };
+})();
+</script>
+
 </body>
 </html>
