@@ -234,6 +234,7 @@
       <div class="admin-subnav">
         <button type="button" id="admTabStats" class="active" onclick="showAdminTab('stats')">📊 الزيارات والمستهدف</button>
         <button type="button" id="admTabAvail" onclick="showAdminTab('avail')">📦 تواجد المنتجات</button>
+        <button type="button" id="admTabDupes" onclick="showAdminTab('dupes')">⚠️ مراجعة التكرارات</button>
         <button type="button" id="admTabTargets" onclick="showAdminTab('targets')">🎯 المستهدف (6 أيام)</button>
         <button type="button" id="admTabUsers" onclick="showAdminTab('users')">👥 المستخدمين</button>
       </div>
@@ -304,7 +305,25 @@
         <div class="table-wrap" id="availTableWrap"></div>
       </div>
 
-      <!-- 3. تبويب تحديد المستهدف اليومي لـ 6 أيام الأسبوع -->
+      <!-- 3. تبويب مراجعة التكرارات المحتملة -->
+      <div id="admDupesPanel" style="display:none;">
+        <div class="form-row">
+          <div class="form-group">
+            <label>من تاريخ</label>
+            <input type="date" id="dupesFrom">
+          </div>
+          <div class="form-group">
+            <label>إلى تاريخ</label>
+            <input type="date" id="dupesTo">
+          </div>
+        </div>
+        <button type="button" class="btn btn-warning" onclick="loadPotentialDuplicates()">🔍 فحص التكرارات المحتملة</button>
+        <div class="loader" id="admDupesLoader">جاري فحص السجلات... ⏳</div>
+        <div id="admDupesSummary" style="margin:10px 0; font-size:13px; font-weight:bold; color:#92400e;"></div>
+        <div id="admDupesWrap"></div>
+      </div>
+
+      <!-- 4. تبويب تحديد المستهدف اليومي لـ 6 أيام الأسبوع -->
       <div id="admTargetsPanel" style="display:none;">
         <p style="font-size:12px; color:#475569; margin-top:0;">عدّل مستهدف كل منشط لأيام الأسبوع الـ 6 (السبت ← الخميس) ثم اضغط «حفظ كل المستهدفات»:</p>
         <button type="button" class="btn btn-success" onclick="saveAllTargets()">💾 حفظ كل المستهدفات</button>
@@ -312,7 +331,7 @@
         <div class="table-wrap" id="admTargetsTableWrap"></div>
       </div>
 
-      <!-- 4. تبويب إضافة وإدارة المستخدمين -->
+      <!-- 5. تبويب إضافة وإدارة المستخدمين -->
       <div id="admUsersPanel" style="display:none;">
         <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:12px; margin-bottom:12px;">
           <h4 style="margin:0 0 10px; color:#1e293b;">➕ إضافة مستخدم جديد</h4>
@@ -366,20 +385,31 @@
   const SUPABASE_KEY = 'sb_publishable_Nj7_-AQYPciUgYInvvzapA_cH_HJ9aj';
   const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-  // ===== دالة موحدة لمنع التكرار مع مراعاة المنطقة (المحافظة) =====
-  // المفتاح: التاريخ + المنشط + المنطقة/المحافظة + اسم العميل
+  function normalizeDupKey(r) {
+    const date = String(r.visit_date || '').trim();
+    const prom = String(r.promoter || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const sector = String(r.sector || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const client = String(r.client_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    return `${date}|${prom}|${sector}|${client}`;
+  }
+
   function deduplicateVisits(list) {
     const seen = new Set();
     return (list || []).filter(r => {
-      const date = String(r.visit_date || '').trim();
-      const prom = String(r.promoter || '').trim().toLowerCase().replace(/\s+/g, ' ');
-      const sector = String(r.sector || '').trim().toLowerCase().replace(/\s+/g, ' ');
-      const client = String(r.client_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
-      const key = `${date}|${prom}|${sector}|${client}`;
+      const key = normalizeDupKey(r);
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
+  }
+
+  function findDuplicateKeys(list) {
+    const counts = {};
+    (list || []).forEach(r => {
+      const k = normalizeDupKey(r);
+      counts[k] = (counts[k] || 0) + 1;
+    });
+    return new Set(Object.keys(counts).filter(k => counts[k] > 1));
   }
 
   const allRegionsData = {
@@ -698,6 +728,8 @@
     document.getElementById('admStatsTo').value = todayISO;
     document.getElementById('availFrom').value = todayISO;
     document.getElementById('availTo').value = todayISO;
+    document.getElementById('dupesFrom').value = todayISO;
+    document.getElementById('dupesTo').value = todayISO;
 
     const chSelect = document.getElementById('channel');
     sharedChannels.forEach(ch => chSelect.add(new Option(ch, ch)));
@@ -918,6 +950,7 @@
     if (document.getElementById('adminSection').style.display === 'block') {
       if (document.getElementById('admStatsPanel').style.display === 'block') loadAdminStats();
       if (document.getElementById('admTargetsPanel').style.display === 'block') loadAdminTargets();
+      if (document.getElementById('admDupesPanel').style.display === 'block') loadPotentialDuplicates();
     }
   }
 
@@ -941,14 +974,18 @@
 
     document.getElementById('admTabStats').classList.toggle('active', tab === 'stats');
     document.getElementById('admTabAvail').classList.toggle('active', tab === 'avail');
+    document.getElementById('admTabDupes').classList.toggle('active', tab === 'dupes');
     document.getElementById('admTabTargets').classList.toggle('active', tab === 'targets');
     document.getElementById('admTabUsers').classList.toggle('active', tab === 'users');
+
     document.getElementById('admStatsPanel').style.display = tab === 'stats' ? 'block' : 'none';
     document.getElementById('admAvailPanel').style.display = tab === 'avail' ? 'block' : 'none';
+    document.getElementById('admDupesPanel').style.display = tab === 'dupes' ? 'block' : 'none';
     document.getElementById('admTargetsPanel').style.display = tab === 'targets' ? 'block' : 'none';
     document.getElementById('admUsersPanel').style.display = tab === 'users' ? 'block' : 'none';
 
     if (tab === 'stats') loadAdminStats();
+    if (tab === 'dupes') loadPotentialDuplicates();
     if (tab === 'targets') loadAdminTargets();
     if (tab === 'users') loadAdminUsers();
   }
@@ -972,7 +1009,7 @@
     const dates = getDatesInRange(fromDate, toDate);
 
     try {
-      let visitsQuery = db.from('visits').select('*').gte('visit_date', fromDate).lte('visit_date', toDate);
+      let visitsQuery = db.from('visits').select('*').gte('visit_date', fromDate).lte('visit_date', toDate).order('created_at', { ascending: true });
       let targetsQuery = db.from('targets').select('*');
       let usersQuery = db.from('users').select('*').eq('role', 'user').order('supervisor', { ascending: true });
 
@@ -1092,7 +1129,7 @@
     const displayLabel = weightIdx === '__ALL__' ? `${brandName} (كل الأوزان)` : `${brandName} - ${targetItems[0].label || targetItems[0].val}`;
 
     try {
-      let query = db.from('visits').select('*').gte('visit_date', fromDate).lte('visit_date', toDate);
+      let query = db.from('visits').select('*').gte('visit_date', fromDate).lte('visit_date', toDate).order('created_at', { ascending: true });
       if (isAdmin) {
         if (scope.startsWith('region:')) query = query.eq('region_key', scope.replace('region:', ''));
         else if (scope.startsWith('sector:')) query = query.eq('sector', scope.replace('sector:', ''));
@@ -1104,7 +1141,8 @@
       loader.style.display = 'none';
       if (error) throw error;
 
-      const positives = deduplicateVisits((rows || []).filter(r => (r.visit_status || '').includes('ايجاب')));
+      const uniqueRows = deduplicateVisits(rows || []);
+      const positives = uniqueRows.filter(r => (r.visit_status || '').includes('ايجاب'));
 
       if (positives.length === 0) {
         wrap.innerHTML = `<div style="text-align:center; color:#64748b; padding:15px;">لا توجد زيارات إيجابية في هذه الفترة والنطاق.</div>`;
@@ -1163,7 +1201,93 @@
     navigator.clipboard.writeText(lastAvailText).then(() => alert('تم نسخ تقرير تواجد المنتج بنجاح!'));
   }
 
-  // ===== 3. تحديد المستهدف اليومي لـ 6 أيام الأسبوع =====
+  // ===== 3. مراجعة التكرارات المحتملة =====
+  async function loadPotentialDuplicates() {
+    const fromDate = document.getElementById('dupesFrom').value;
+    const toDate = document.getElementById('dupesTo').value;
+    if (!fromDate || !toDate || fromDate > toDate) {
+      alert('اختر فترة زمنية صحيحة');
+      return;
+    }
+
+    const loader = document.getElementById('admDupesLoader');
+    const summary = document.getElementById('admDupesSummary');
+    const wrap = document.getElementById('admDupesWrap');
+    loader.style.display = 'block';
+    summary.textContent = '';
+    wrap.innerHTML = '';
+
+    const role = (currentUser && currentUser.role || 'user').toLowerCase();
+
+    try {
+      let query = db.from('visits').select('*').gte('visit_date', fromDate).lte('visit_date', toDate).order('created_at', { ascending: true });
+      if (role === 'supervisor') {
+        query = query.eq('supervisor', currentUser.supervisor);
+      } else if (activeRegion !== 'all') {
+        query = query.eq('region_key', activeRegion);
+      }
+
+      const { data: rows, error } = await query;
+      loader.style.display = 'none';
+      if (error) throw error;
+
+      const groups = {};
+      (rows || []).forEach(r => {
+        const key = normalizeDupKey(r);
+        if (!groups[key]) groups[key] = [];
+        groups[key].push(r);
+      });
+
+      const dupGroups = Object.values(groups).filter(g => g.length > 1);
+      if (dupGroups.length === 0) {
+        summary.textContent = '✅ لا توجد تكرارات محتملة في هذه الفترة.';
+        return;
+      }
+
+      const extraRowsCount = dupGroups.reduce((sum, g) => sum + (g.length - 1), 0);
+      summary.textContent = `⚠️ تم العثور على (${dupGroups.length}) مجموعة مكررة بإجمالي (${extraRowsCount}) سجل إضافي للمراجعة.`;
+
+      wrap.innerHTML = dupGroups.map(group => {
+        const first = group[0];
+        const itemsHtml = group.map((r, i) => {
+          const shortagesCount = Object.values(r.selected_items || {}).reduce((acc, arr) => acc + (Array.isArray(arr) ? arr.length : 0), 0);
+          return `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px; background:#fff; border:1px solid #e2e8f0; border-radius:6px; margin-top:6px; font-size:12px;">
+              <div>
+                <b>نسخة #${i + 1}</b> — 🕒 ${r.visit_time || 'بدون وقت'} | 📊 ${r.visit_status || ''} | 🏬 ${r.asc1_unit || '-'} / ${r.asc2_unit || '-'} | 📦 نواقص: ${shortagesCount}
+                ${r.notes ? `<div style="color:#475569; margin-top:2px;">📝 ${r.notes}</div>` : ''}
+              </div>
+              <button type="button" class="btn btn-danger btn-sm" onclick="deleteDuplicateRow('${r.id}')">حذف هذه النسخة</button>
+            </div>
+          `;
+        }).join('');
+
+        return `
+          <div class="history-card" style="border-color:#f59e0b; background:#fffbeb;">
+            <div class="history-title">🏪 ${first.client_name || 'بدون اسم'} — 👤 ${first.promoter || ''}</div>
+            <div class="history-meta">📅 ${first.visit_date} | 📍 ${first.sector || ''} | 👨‍💼 ${first.supervisor || ''} | عدد النسخ: ${group.length}</div>
+            ${itemsHtml}
+          </div>
+        `;
+      }).join('');
+    } catch (err) {
+      loader.style.display = 'none';
+      wrap.innerHTML = `<div style="color:red; text-align:center;">حدث خطأ أثناء فحص التكرارات</div>`;
+    }
+  }
+
+  async function deleteDuplicateRow(id) {
+    if (!confirm('تأكيد حذف هذه النسخة المكررة نهائياً؟')) return;
+    try {
+      const { error } = await db.from('visits').delete().eq('id', id);
+      if (error) throw error;
+      loadPotentialDuplicates();
+    } catch (err) {
+      alert('❌ تعذر حذف السجل');
+    }
+  }
+
+  // ===== 4. تحديد المستهدف اليومي لـ 6 أيام الأسبوع =====
   async function loadAdminTargets() {
     const loader = document.getElementById('admTargetsLoader');
     const wrap = document.getElementById('admTargetsTableWrap');
@@ -1254,7 +1378,7 @@
     }
   }
 
-  // ===== 4. إدارة المستخدمين =====
+  // ===== 5. إدارة المستخدمين =====
   function updateAdminUserDropdowns() {
     const reg = document.getElementById('newRegion').value;
     const supSel = document.getElementById('newSupervisor');
@@ -1477,7 +1601,7 @@
           addToPendingQueue(record);
           document.getElementById('successMsg').textContent = '✅ تم تجهيز الرسالة وحفظ الزيارة محلياً (سيتم رفعها تلقائياً عند توفر الشبكة)!';
         } else {
-          document.getElementById('successMsg').textContent = '✅ تم حفظ الزيارة في قاعدة البيانات بنجاح (بدون تكرار)!';
+          document.getElementById('successMsg').textContent = '✅ تم حفظ الزيارة في قاعدة البيانات بنجاح!';
         }
       } else {
         delete record.client_uid;
@@ -1577,14 +1701,14 @@
 
       generatedMessage = msg;
       document.getElementById('messageOutput').textContent = generatedMessage;
-      document.getElementById('successMsg').textContent = '✅ تم تجهيز رسالة تمام زيارات المنشط (بدون تكرار مع مراعاة المنطقة)!';
+      document.getElementById('successMsg').textContent = '✅ تم تجهيز رسالة تمام زيارات المنشط!';
       showView('result');
     } catch (err) {
       loader.style.display = 'none'; alert('❌ خطأ في جلب البيانات');
     }
   }
 
-  // ===== تصدير الإكسيل (بدون المشرف والمنشط والتاريخ + عمود م مضغوط + نسبة التواجد % + منع التكرار) =====
+  // ===== تصدير الإكسيل (بدون المشرف والمنشط والتاريخ + عمود م مضغوط + نسبة التواجد % + عمود مرجع للتكرار) =====
   async function exportToExcel() {
     const dateVal = document.getElementById('histDate').value;
     if (!dateVal) { alert('اختر التاريخ أولاً'); return; }
@@ -1602,12 +1726,13 @@
       loader.style.display = 'none';
       if (error) throw error;
 
-      const positives = deduplicateVisits((rows || []).filter(r => (r.visit_status || '').includes('ايجاب')));
-
+      const positives = (rows || []).filter(r => (r.visit_status || '').includes('ايجاب'));
       if (positives.length === 0) {
         alert('لا توجد زيارات إيجابية لتصديرها في هذا التاريخ');
         return;
       }
+
+      const dupKeys = findDuplicateKeys(positives);
 
       const asc1Cols = [
         "البودر العادي", "البودر اوتوماتيك", "الجيل عادي", "الجيل اوتوماتك",
@@ -1630,7 +1755,7 @@
 
       const buildSheet = (cols, unitField) => {
         const totalSectorSkus = cols.reduce((sum, c) => sum + (colTotalItems[c] || 0), 0);
-        const headers = ["م", "المنطقة", "اسم العميل", "التصنيف", "الوحدة", "نسبة التواجد", ...cols, "ملاحظات"];
+        const headers = ["م", "المنطقة", "اسم العميل", "التصنيف", "الوحدة", "نسبة التواجد", ...cols, "ملاحظات", "مكرر؟"];
         const aoa = [headers];
 
         positives.forEach((r, idx) => {
@@ -1653,6 +1778,7 @@
           ];
           cols.forEach(c => { row.push((items[c] || []).join("، ")); });
           row.push(r.notes || "");
+          row.push(dupKeys.has(normalizeDupKey(r)) ? "نعم" : "لا");
           aoa.push(row);
         });
 
@@ -1670,6 +1796,7 @@
         ws['!cols'] = headers.map((h, idx) => {
           if (idx === 0) return { wch: 5 };
           if (idx === 5) return { wch: 13 };
+          if (idx === headers.length - 1) return { wch: 8 };
           let maxLen = String(h).length;
           for (let i = 1; i < aoa.length; i++) {
             const val = aoa[i][idx] ? String(aoa[i][idx]).length : 0;
