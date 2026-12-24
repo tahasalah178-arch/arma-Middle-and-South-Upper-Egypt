@@ -953,7 +953,7 @@
     if (tab === 'users') loadAdminUsers();
   }
 
-  // ===== 1. تقرير الزيارات ومقارنة المستهدف (شامل كروت مغلق ومؤجل ومتوقف + منع التكرار) =====
+  // ===== 1. تقرير الزيارات ومقارنة المستهدف =====
   async function loadAdminStats() {
     const fromDate = document.getElementById('admStatsFrom').value;
     const toDate = document.getElementById('admStatsTo').value;
@@ -1011,7 +1011,6 @@
         if (u.promoter) teams[sup].push(u.promoter);
       });
 
-      // تطبيق فلتر منع التكرار مع مراعاة المنطقة
       const visitList = deduplicateVisits(visits || []);
       const regName = activeRegion === 'all' ? 'الصعيد بالكامل (وسط + جنوب)' : (activeRegion === 'center' ? 'وسط الصعيد' : 'جنوب الصعيد');
 
@@ -1067,7 +1066,7 @@
     navigator.clipboard.writeText(lastAdminStatsText).then(() => alert('تم نسخ ملخص التقرير بنجاح!'));
   }
 
-  // ===== 2. تقرير تواجد المنتجات (وزن واحد متوفر = البرند متواجد every) =====
+  // ===== 2. تقرير تواجد المنتجات =====
   async function loadAvailabilityReport() {
     const fromDate = document.getElementById('availFrom').value;
     const toDate = document.getElementById('availTo').value;
@@ -1112,7 +1111,6 @@
         return;
       }
 
-      // كل الأوزان ناقصة = غير متواجد | وزن واحد على الأقل متوفر = متواجد
       const isMissing = (visit) => {
         const sel = visit.selected_items || {};
         return targetItems.every(it => (sel[it.col] || []).includes(it.val));
@@ -1586,6 +1584,7 @@
     }
   }
 
+  // ===== تصدير الإكسيل (بدون المشرف والمنشط والتاريخ + عمود م مضغوط + نسبة التواجد % + منع التكرار) =====
   async function exportToExcel() {
     const dateVal = document.getElementById('histDate').value;
     if (!dateVal) { alert('اختر التاريخ أولاً'); return; }
@@ -1620,14 +1619,37 @@
         "شاور", "هاند واش", "البدي اسبلاش", "سائل اطباق 2"
       ];
 
+      const colTotalItems = {};
+      Object.values(unifiedProducts).forEach(cats => {
+        Object.values(cats).forEach(items => {
+          items.forEach(it => {
+            colTotalItems[it.col] = (colTotalItems[it.col] || 0) + 1;
+          });
+        });
+      });
+
       const buildSheet = (cols, unitField) => {
-        const headers = ["التاريخ", "المشرف", "المنشط", "المنطقة", "اسم العميل", "التصنيف", "الوحدة", ...cols, "ملاحظات"];
+        const totalSectorSkus = cols.reduce((sum, c) => sum + (colTotalItems[c] || 0), 0);
+        const headers = ["م", "المنطقة", "اسم العميل", "التصنيف", "الوحدة", "نسبة التواجد", ...cols, "ملاحظات"];
         const aoa = [headers];
-        positives.forEach(r => {
+
+        positives.forEach((r, idx) => {
           const items = r.selected_items || {};
+          let missingCount = 0;
+          cols.forEach(c => {
+            missingCount += (items[c] || []).length;
+          });
+          const availRatio = totalSectorSkus > 0
+            ? Math.max(0, (totalSectorSkus - missingCount) / totalSectorSkus)
+            : 1;
+
           const row = [
-            r.visit_date || "", r.supervisor || "", r.promoter || "",
-            r.sector || "", r.client_name || "", r.channel || "", r[unitField] || ""
+            idx + 1,
+            r.sector || "",
+            r.client_name || "",
+            r.channel || "",
+            r[unitField] || "",
+            availRatio
           ];
           cols.forEach(c => { row.push((items[c] || []).join("، ")); });
           row.push(r.notes || "");
@@ -1636,7 +1658,18 @@
 
         const ws = XLSX.utils.aoa_to_sheet(aoa);
         ws['!views'] = [{ rightToLeft: true }];
+
+        for (let R = 1; R < aoa.length; R++) {
+          const cellRef = XLSX.utils.encode_cell({ r: R, c: 5 });
+          if (ws[cellRef]) {
+            ws[cellRef].t = 'n';
+            ws[cellRef].z = '0%';
+          }
+        }
+
         ws['!cols'] = headers.map((h, idx) => {
+          if (idx === 0) return { wch: 5 };
+          if (idx === 5) return { wch: 13 };
           let maxLen = String(h).length;
           for (let i = 1; i < aoa.length; i++) {
             const val = aoa[i][idx] ? String(aoa[i][idx]).length : 0;
@@ -1644,6 +1677,7 @@
           }
           return { wch: Math.min(Math.max(maxLen + 3, 12), 45) };
         });
+
         return ws;
       };
 
@@ -1651,7 +1685,10 @@
       wb.Workbook = { Views: [{ RTL: true }] };
       XLSX.utils.book_append_sheet(wb, buildSheet(asc1Cols, 'asc1_unit'), "ASC1");
       XLSX.utils.book_append_sheet(wb, buildSheet(asc2Cols, 'asc2_unit'), "ASC2");
-      XLSX.writeFile(wb, `نواقص عملاء الرف ${dateVal}.xlsx`);
+
+      const parts = dateVal.split('-');
+      const formattedDate = parts.length === 3 ? `${parts[2]}-${parts[1]}-${parts[0]}` : dateVal;
+      XLSX.writeFile(wb, `نواقص عملاء الرف ${formattedDate}.xlsx`);
     } catch (err) {
       loader.style.display = 'none';
       alert('❌ حدث خطأ أثناء تصدير الإكسيل');
