@@ -22,9 +22,7 @@
     label { display: block; font-weight: 600; margin-bottom: 5px; font-size: 14px; color: #444; }
     select, input, textarea { width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; background: #fff; }
     select:disabled, input:disabled { background: #f1f5f9; color: #475569; }
-    .sector-header-asc1 { background: #1e293b; color: #fff; padding: 10px 12px; border-radius: 8px; font-weight: bold; font-size: 15px; margin: 15px 0 10px; text-align: center; }
-    .sector-header-asc2 { background: #0f766e; color: #fff; padding: 10px 12px; border-radius: 8px; font-weight: bold; font-size: 15px; margin: 15px 0 10px; text-align: center; }
-    .sector-divider { border: none; border-top: 2px dashed #cbd5e1; margin: 20px 0; }
+    .units-box { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; margin: 14px 0; }
     .group-title { background: #e0f2fe; color: #0369a1; padding: 8px 12px; border-radius: 8px; font-weight: bold; font-size: 14px; margin: 12px 0 8px; border-right: 4px solid #0284c7; }
     .cat-box { border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 8px; overflow: hidden; }
     .cat-header { background: #f8fafc; padding: 10px 12px; font-weight: bold; font-size: 13px; cursor: pointer; display: flex; justify-content: space-between; }
@@ -92,7 +90,7 @@
     </div>
 
     <div class="top-nav">
-      <button type="button" class="nav-btn active" id="navNew" onclick="showView('form')">➕ تسجيل جديد</button>
+      <button type="button" class="nav-btn active" id="navNew" onclick="resetForm()">➕ تسجيل جديد</button>
       <button type="button" class="nav-btn" id="navHistory" onclick="showView('history')">📂 تقاريري السابقة</button>
     </div>
 
@@ -146,29 +144,24 @@
         </div>
 
         <div id="productsSection">
-          <div id="ASC1-wrapper">
-            <div class="sector-header-asc1">📦 قطاع ASC1</div>
+          <!-- اختيار الوحدات تحت بعض -->
+          <div class="units-box">
             <div class="form-group">
               <label>وحدة ASC1</label>
               <select id="asc1Units">
                 <option value="">-- اختر المحافظة أولاً --</option>
               </select>
             </div>
-            <div id="ASC1-container"></div>
-          </div>
-
-          <hr class="sector-divider">
-
-          <div id="ASC2-wrapper">
-            <div class="sector-header-asc2">📦 قطاع ASC2</div>
-            <div class="form-group">
+            <div class="form-group" style="margin-bottom:0;">
               <label>وحدة ASC2</label>
               <select id="asc2Units">
                 <option value="">-- اختر المحافظة أولاً --</option>
               </select>
             </div>
-            <div id="ASC2-container"></div>
           </div>
+
+          <!-- الفئات المجمعة للقطاعين في شاشة الاختيار فقط -->
+          <div id="unified-products-container"></div>
         </div>
 
         <div class="form-group" style="margin-top:12px;">
@@ -300,46 +293,109 @@
   };
 
   const sharedChannels = ["سوبر ماركت", "بقالة", "منظفات", "مستحضرات تجميل", "KR", "مودرن"];
-  const sharedProducts = {
-    ASC1: {
-      "🧺 العناية بالمنسوجات": {
-        "البودر العادي": ["٤٠ جرام", "٩٠ جرام", "١٤٠ جرام", "200 جرام", "٢٥٠ جرام", "٥٠٠ جرام", "١ كليو", "١.٥ كيلو", "٢ كيلو", "٣ كيلو"],
-        "البودر اوتوماتيك": ["٢.٥ك", "٤ك", "٥ك", "٨ك", "٩ك"],
-        "الجيل عادي": ["١١٠ جرام", "١٦٥ جرام", "٢٨٥جرام"],
-        "الجيل اوتوماتك": ["٩٠٠جرام", "٢.٥ لنر", "٣ لتر", "٤ لتر"],
-        "منعم ملابس": ["١ لتر", "١ لتر مركز", "١.٥ لتر مركز", "٢ لنر"],
-        "بركس كلور": ["ابيض", "اللوان"],
-        "بركس (مزيل بقع)": { col: "بركس", items: ["بركس مزيل بقع ٣٠ج", "بركس مزيل بقع ٥٠٠جرام"] }
-      },
-      "🧴 العناية الشخصية": {
-        "الصابون": ["د كلين ٨٥ جرام", "دكلين ١٢٠ جرام", "جوي ١١٠جرام", "جوي ١٦٥ جرام"],
-        "هاند وواش": ["دكلين ٢٠٠ جرام", "دكلين ٣٥٠ جرام", "جوي ٢٥٠ جرام", "جوي ٤٥٠ جرام"],
-        "شامبو جوي": ["٢٠٠ جرام", "٣٥٠ جرام"],
-        "بلسم جوي": ["٢٠٠ جرام", "٣٥٠ جرام"],
-        "شور جيل": ["جوي ٥٠٠ جرام", "جوي ١ لتر"]
-      },
-      "🏠 العناية بالمنزل": {
-        "سائل اطباق": ["٣٥٠جرام", "٦٠٠ جرام", "١لتر", "٢.٥ لتر", "٤ لتر", "غسلات اطباق ٢٠ك", "غسلات اطباق ٣٠ك"],
-        "بركس ارضيات": ["٤٠٠جرام", "٧٣٠ جرام", "٣ لتر"],
-        "بركس حمامات": ["١٩٠ جرام", "٤٥٠ جرام", "٧٠٠جرام"],
-        "بركس (منظفات منزلية)": { col: "بركس", items: ["بركس زجاج", "بريكس متعدد"] }
-      }
+
+  // الفئات مجمعة للقطاعين مع توضيح البراندات في العرض فقط (label)، مع ثبات col و val في الشيت والرسالة
+  const unifiedProducts = {
+    "🧺 العناية بالمنسوجات": {
+      "اوكسي بودر عادي": [
+        { col: "البودر العادي", val: "٤٠ جرام" }, { col: "البودر العادي", val: "٩٠ جرام" },
+        { col: "البودر العادي", val: "١٤٠ جرام" }, { col: "البودر العادي", val: "200 جرام" },
+        { col: "البودر العادي", val: "٢٥٠ جرام" }, { col: "البودر العادي", val: "٥٠٠ جرام" },
+        { col: "البودر العادي", val: "١ كليو" }, { col: "البودر العادي", val: "١.٥ كيلو" },
+        { col: "البودر العادي", val: "٢ كيلو" }, { col: "البودر العادي", val: "٣ كيلو" }
+      ],
+      "اوكسي بودر اوتوماتيك": [
+        { col: "البودر اوتوماتيك", val: "٢.٥ك" }, { col: "البودر اوتوماتيك", val: "٤ك" },
+        { col: "البودر اوتوماتيك", val: "٥ك" }, { col: "البودر اوتوماتيك", val: "٨ك" },
+        { col: "البودر اوتوماتيك", val: "٩ك" }
+      ],
+      "جيل اوكسي عادي": [
+        { col: "الجيل عادي", val: "١١٠ جرام" }, { col: "الجيل عادي", val: "١٦٥ جرام" },
+        { col: "الجيل عادي", val: "٢٨٥جرام" }
+      ],
+      "جيل اوكسي اوتوماتك": [
+        { col: "الجيل اوتوماتك", val: "٩٠٠جرام" }, { col: "الجيل اوتوماتك", val: "٢.٥ لنر" },
+        { col: "الجيل اوتوماتك", val: "٣ لتر" }, { col: "الجيل اوتوماتك", val: "٤ لتر" }
+      ],
+      "باهي عادي": [
+        { col: "باهي عادي", val: "١١٥ جرام" }, { col: "باهي عادي", val: "١٨٥جرام" },
+        { col: "باهي عادي", val: "٢٦٥ جرام" }, { col: "باهي عادي", val: "٣٥٠ جرام" },
+        { col: "باهي عادي", val: "٤٣٥ جرام" }, { col: "باهي عادي", val: "١ كيلو" },
+        { col: "باهي عادي", val: "١.٥ كيلو" }, { col: "باهي عادي", val: "٢ كيلو" }
+      ],
+      "باهي اوتوماتيك": [
+        { col: "باهي اوتوماتيك", val: "٢.٨ ك" }, { col: "باهي اوتوماتيك", val: "٤.٥ ك" },
+        { col: "باهي اوتوماتيك", val: "٩ ك" }
+      ],
+      "باهي جيل": [
+        { col: "باهي جيل", val: "عادي ١٢٥ جرام" }, { col: "باهي جيل", val: "اوتوماتك ٩٠٠ جرام" },
+        { col: "باهي جيل", val: "اوتوماتك ٣ لتر" }, { col: "باهي جيل", val: "اوتوماتك ٤ لتر" }
+      ],
+      "اوكسي منعم": [
+        { col: "منعم ملابس", val: "١ لتر" }, { col: "منعم ملابس", val: "١ لتر مركز" },
+        { col: "منعم ملابس", val: "١.٥ لتر مركز" }, { col: "منعم ملابس", val: "٢ لنر" }
+      ],
+      "بركس كلور": [
+        { col: "بركس كلور", val: "ابيض" }, { col: "بركس كلور", val: "اللوان" }
+      ],
+      "بركس (مزيل بقع)": [
+        { col: "بركس", val: "بركس مزيل بقع ٣٠ج" }, { col: "بركس", val: "بركس مزيل بقع ٥٠٠جرام" }
+      ]
     },
-    ASC2: {
-      "🧺 العناية بالمنسوجات": {
-        "باهي عادي": ["١١٥ جرام", "١٨٥جرام", "٢٦٥ جرام", "٣٥٠ جرام", "٤٣٥ جرام", "١ كيلو", "١.٥ كيلو", "٢ كيلو"],
-        "باهي اوتوماتيك": ["٢.٨ ك", "٤.٥ ك", "٩ ك"],
-        "باهي جيل": ["عادي ١٢٥ جرام", "اوتوماتك ٩٠٠ جرام", "اوتوماتك ٣ لتر", "اوتوماتك ٤ لتر"]
-      },
-      "🧴 العناية الشخصية": {
-        "صابون": ["دوش ٦٠", "دوش ١١٠", "ريفولي ١١٠", "ريفولي ١٦٥"],
-        "شاور": ["دوش ٦٠٠", "دوش ١ لتر", "دوش ١.٨ لتر", "ريفولي ٥٠٠", "ريفولي ١ لتر", "ريفولي ٢ لتر", "ريفولي ٣ لتر"],
-        "هاند واش": ["بريت", "دوش", "ريفولي"],
-        "البدي اسبلاش": ["ريفولي ٩٥جرام", "ريفولي ٢٦٥ جرام"]
-      },
-      "🏠 العناية بالمنزل": {
-        "سائل اطباق 2": ["وفير ٦٩٠", "وفير ٤ لتر", "بريت سائل ١٠ لتر", "بريت سائل ٢٠ لتر"]
-      }
+    "🧴 العناية الشخصية": {
+      "الصابون": [
+        { col: "الصابون", val: "د كلين ٨٥ جرام" }, { col: "الصابون", val: "دكلين ١٢٠ جرام" },
+        { col: "الصابون", val: "جوي ١١٠جرام" }, { col: "الصابون", val: "جوي ١٦٥ جرام" },
+        { col: "صابون", val: "دوش ٦٠" }, { col: "صابون", val: "دوش ١١٠" },
+        { col: "صابون", val: "ريفولي ١١٠" }, { col: "صابون", val: "ريفولي ١٦٥" }
+      ],
+      "الشاور": [
+        { col: "شور جيل", val: "جوي ٥٠٠ جرام", label: "شور جيل جوي ٥٠٠ جرام" },
+        { col: "شور جيل", val: "جوي ١ لتر", label: "شور جيل جوي ١ لتر" },
+        { col: "شاور", val: "دوش ٦٠٠" }, { col: "شاور", val: "دوش ١ لتر" },
+        { col: "شاور", val: "دوش ١.٨ لتر" }, { col: "شاور", val: "ريفولي ٥٠٠" },
+        { col: "شاور", val: "ريفولي ١ لتر" }, { col: "شاور", val: "ريفولي ٢ لتر" },
+        { col: "شاور", val: "ريفولي ٣ لتر" }
+      ],
+      "هاند وواش": [
+        { col: "هاند وواش", val: "دكلين ٢٠٠ جرام" }, { col: "هاند وواش", val: "دكلين ٣٥٠ جرام" },
+        { col: "هاند وواش", val: "جوي ٢٥٠ جرام" }, { col: "هاند وواش", val: "جوي ٤٥٠ جرام" },
+        { col: "هاند واش", val: "بريت" }, { col: "هاند واش", val: "دوش" },
+        { col: "هاند واش", val: "ريفولي" }
+      ],
+      "شامبو جوي": [
+        { col: "شامبو جوي", val: "٢٠٠ جرام" }, { col: "شامبو جوي", val: "٣٥٠ جرام" }
+      ],
+      "بلسم جوي": [
+        { col: "بلسم جوي", val: "٢٠٠ جرام" }, { col: "بلسم جوي", val: "٣٥٠ جرام" }
+      ],
+      "البدي اسبلاش": [
+        { col: "البدي اسبلاش", val: "ريفولي ٩٥جرام" }, { col: "البدي اسبلاش", val: "ريفولي ٢٦٥ جرام" }
+      ]
+    },
+    "🏠 العناية بالمنزل": {
+      "سائل اطباق": [
+        { col: "سائل اطباق", val: "٣٥٠جرام", label: "اوكسي سائل اطباق ٣٥٠جرام" },
+        { col: "سائل اطباق", val: "٦٠٠ جرام", label: "اوكسي سائل اطباق ٦٠٠ جرام" },
+        { col: "سائل اطباق", val: "١لتر", label: "اوكسي سائل اطباق ١لتر" },
+        { col: "سائل اطباق", val: "٢.٥ لتر", label: "اوكسي سائل اطباق ٢.٥ لتر" },
+        { col: "سائل اطباق", val: "٤ لتر", label: "اوكسي سائل اطباق ٤ لتر" },
+        { col: "سائل اطباق", val: "غسلات اطباق ٢٠ك", label: "اوكسي غسلات اطباق ٢٠ك" },
+        { col: "سائل اطباق", val: "غسلات اطباق ٣٠ك", label: "اوكسي غسلات اطباق ٣٠ك" },
+        { col: "سائل اطباق 2", val: "وفير ٦٩٠" }, { col: "سائل اطباق 2", val: "وفير ٤ لتر" },
+        { col: "سائل اطباق 2", val: "بريت سائل ١٠ لتر" }, { col: "سائل اطباق 2", val: "بريت سائل ٢٠ لتر" }
+      ],
+      "بركس ارضيات": [
+        { col: "بركس ارضيات", val: "٤٠٠جرام" }, { col: "بركس ارضيات", val: "٧٣٠ جرام" },
+        { col: "بركس ارضيات", val: "٣ لتر" }
+      ],
+      "بركس حمامات": [
+        { col: "بركس حمامات", val: "١٩٠ جرام" }, { col: "بركس حمامات", val: "٤٥٠ جرام" },
+        { col: "بركس حمامات", val: "٧٠٠جرام" }
+      ],
+      "بركس (منظفات منزلية)": [
+        { col: "بركس", val: "بركس زجاج" }, { col: "بركس", val: "بريكس متعدد" }
+      ]
     }
   };
 
@@ -359,8 +415,7 @@
     const chSelect = document.getElementById('channel');
     sharedChannels.forEach(ch => chSelect.add(new Option(ch, ch)));
 
-    renderProducts('ASC1', 'ASC1-container');
-    renderProducts('ASC2', 'ASC2-container');
+    renderUnifiedProducts();
 
     const savedUserStr = localStorage.getItem('armaUser');
     if (savedUserStr) {
@@ -636,15 +691,12 @@
     if (selAsc2) asc2Select.value = selAsc2;
   }
 
-  function renderProducts(sector, containerId) {
-    const container = document.getElementById(containerId);
-    const groups = sharedProducts[sector];
+  function renderUnifiedProducts() {
+    const container = document.getElementById('unified-products-container');
     let html = '';
-    for (const [groupName, categories] of Object.entries(groups)) {
+    for (const [groupName, categories] of Object.entries(unifiedProducts)) {
       html += `<div class="group-title">${groupName}</div>`;
-      for (const [catName, val] of Object.entries(categories)) {
-        const colName = Array.isArray(val) ? catName : val.col;
-        const items = Array.isArray(val) ? val : val.items;
+      for (const [catName, items] of Object.entries(categories)) {
         html += `
           <div class="cat-box">
             <div class="cat-header" onclick="toggleCat(this)">
@@ -654,8 +706,8 @@
             <div class="cat-items">
               ${items.map(item => `
                 <label class="checkbox-label">
-                  <input type="checkbox" name="shortage" data-cat="${colName}" value="${item}">
-                  <span>${item}</span>
+                  <input type="checkbox" name="shortage" data-cat="${item.col}" value="${item.val}">
+                  <span>${item.label || item.val}</span>
                 </label>
               `).join('')}
             </div>
@@ -700,7 +752,6 @@
       selectedItems: selectedItems
     };
 
-    // لو زيارة جديدة -> احفظ في الكاش وأظهر الرسالة فوراً (0 ثانية انتظار)
     if (!currentRowIndex) {
       addToPendingQueue(activeRegion, formData);
       generatedMessage = buildLocalWhatsAppMessage(formData);
@@ -710,12 +761,10 @@
       document.getElementById('editBanner').style.display = 'none';
       showView('result');
 
-      // تأخير بسيط جداً للرفع في الخلفية حتى تظهر الشاشة فوراً
       setTimeout(processPendingQueue, 500);
       return;
     }
 
-    // لو تعديل زيارة سابقة -> انتظر رد السيرفر لتحديث نفس الصف
     btn.disabled = true;
     loader.style.display = 'block';
     try {
@@ -887,7 +936,10 @@
     document.getElementById('notes').value = '';
     document.getElementById('asc1Units').value = '';
     document.getElementById('asc2Units').value = '';
-    document.querySelectorAll('input[name="shortage"]:checked').forEach(cb => cb.checked = false);
+    document.getElementById('channel').value = '';
+    document.getElementById('sector').value = '';
+    document.querySelectorAll('input[name="shortage"]').forEach(cb => cb.checked = false);
+    document.querySelectorAll('.cat-items.open').forEach(el => el.classList.remove('open'));
     document.getElementById('visitStatus').value = 'زياره ايجابيه';
     toggleProducts();
     document.getElementById('editBanner').style.display = 'none';
