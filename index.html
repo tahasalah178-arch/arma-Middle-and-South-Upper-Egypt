@@ -366,6 +366,22 @@
   const SUPABASE_KEY = 'sb_publishable_Nj7_-AQYPciUgYInvvzapA_cH_HJ9aj';
   const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
+  // ===== دالة موحدة لمنع التكرار مع مراعاة المنطقة (المحافظة) =====
+  // المفتاح: التاريخ + المنشط + المنطقة/المحافظة + اسم العميل
+  function deduplicateVisits(list) {
+    const seen = new Set();
+    return (list || []).filter(r => {
+      const date = String(r.visit_date || '').trim();
+      const prom = String(r.promoter || '').trim().toLowerCase();
+      const sector = String(r.sector || '').trim().toLowerCase();
+      const client = String(r.client_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const key = `${date}|${prom}|${sector}|${client}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
   const allRegionsData = {
     center: {
       teams: {
@@ -448,7 +464,6 @@
     }
   };
 
-  // ===== مزامنة ديناميكية من جدول users في Supabase لجميع القوائم =====
   let dynamicTeams = { center: {}, south: {} };
 
   async function syncTeamsFromUsers() {
@@ -473,7 +488,6 @@
 
       dynamicTeams = fresh;
 
-      // الحفاظ على الاختيار الحالي للمستخدم عند التحديث
       const curSup = document.getElementById('supervisor').value;
       const curProm = document.getElementById('promoter').value;
       const curHistProm = document.getElementById('histPromoter').value;
@@ -846,7 +860,6 @@
     const startRegion = isAdmin ? 'all' : ((currentUser.region === 'south') ? 'south' : 'center');
     activeRegion = startRegion;
 
-    // جلب الأسماء الحقيقية من جدول users أولاً
     await syncTeamsFromUsers();
 
     const supSelect = document.getElementById('supervisor');
@@ -940,7 +953,7 @@
     if (tab === 'users') loadAdminUsers();
   }
 
-  // ===== 1. تقرير الزيارات ومقارنة المستهدف (مربوط بجدول users الفعلي) =====
+  // ===== 1. تقرير الزيارات ومقارنة المستهدف (مع منع التكرار حسب التاريخ+المنشط+المنطقة+العميل) =====
   async function loadAdminStats() {
     const fromDate = document.getElementById('admStatsFrom').value;
     const toDate = document.getElementById('admStatsTo').value;
@@ -998,7 +1011,8 @@
         if (u.promoter) teams[sup].push(u.promoter);
       });
 
-      const visitList = visits || [];
+      // تطبيق فلتر منع التكرار مع مراعاة المنطقة
+      const visitList = deduplicateVisits(visits || []);
       const regName = activeRegion === 'all' ? 'الصعيد بالكامل (وسط + جنوب)' : (activeRegion === 'center' ? 'وسط الصعيد' : 'جنوب الصعيد');
 
       let totalTarget = 0, totalAchieved = 0, totalPos = 0;
@@ -1049,7 +1063,7 @@
     navigator.clipboard.writeText(lastAdminStatsText).then(() => alert('تم نسخ ملخص التقرير بنجاح!'));
   }
 
-  // ===== 2. تقرير تواجد المنتجات (البرند كامل أو وزن محدد) =====
+  // ===== 2. تقرير تواجد المنتجات (مع منع التكرار حسب التاريخ+المنشط+المنطقة+العميل) =====
   async function loadAvailabilityReport() {
     const fromDate = document.getElementById('availFrom').value;
     const toDate = document.getElementById('availTo').value;
@@ -1087,14 +1101,7 @@
       loader.style.display = 'none';
       if (error) throw error;
 
-      const seen = new Set();
-      const positives = (rows || []).filter(r => {
-        if (!(r.visit_status || '').includes('ايجاب')) return false;
-        const key = `${r.visit_date}|${r.promoter}|${r.client_name}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
+      const positives = deduplicateVisits((rows || []).filter(r => (r.visit_status || '').includes('ايجاب')));
 
       if (positives.length === 0) {
         wrap.innerHTML = `<div style="text-align:center; color:#64748b; padding:15px;">لا توجد زيارات إيجابية في هذه الفترة والنطاق.</div>`;
@@ -1516,7 +1523,7 @@
       resultsDiv.innerHTML = lastHistoryList.map((r, idx) => `
         <div class="history-card">
           <div class="history-title">🏪 ${r.client_name || 'بدون اسم'} (${r.channel})</div>
-          <div class="history-meta">👤 ${r.promoter} | 📅 ${r.visit_date} ${r.visit_time || ''} | 📊 ${r.visit_status}</div>
+          <div class="history-meta">👤 ${r.promoter} | 📍 ${r.sector || ''} | 📅 ${r.visit_date} ${r.visit_time || ''} | 📊 ${r.visit_status}</div>
           <div class="history-actions">
             <button type="button" class="btn btn-primary btn-sm" style="flex:1;" onclick="viewHistoryReport(${idx})">📋 عرض / واتساب</button>
             <button type="button" class="btn btn-warning btn-sm" style="flex:1;" onclick="loadReportToEdit(${idx})">✏️ تعديل</button>
@@ -1529,6 +1536,7 @@
     }
   }
 
+  // تمام زيارات المنشط اليومي (مع منع التكرار حسب التاريخ+المنشط+المنطقة+العميل)
   async function generateDailySummary() {
     const prom = document.getElementById('histPromoter').value;
     const dateVal = document.getElementById('histDate').value;
@@ -1543,7 +1551,8 @@
       ]);
       loader.style.display = 'none';
       if (error) throw error;
-      const list = reports || [];
+
+      const list = deduplicateVisits(reports || []);
       if (list.length === 0) { alert('لا توجد زيارات مسجلة لهذا المنشط في هذا التاريخ'); return; }
 
       const dailyTarget = tgtRow ? ((tgtRow[dayInfo.col] !== undefined && tgtRow[dayInfo.col] !== null) ? Number(tgtRow[dayInfo.col]) : (Number(tgtRow.daily_target) || 8)) : 8;
@@ -1562,17 +1571,18 @@
       msg += `✅ *إيجابي:* ${pos} | 🚪 *مغلق:* ${closed}\n`;
       msg += `⏳ *مؤجل:* ${post} | ⛔ *متوقف:* ${stop}\n\n`;
       msg += `🏪 *تفاصيل العملاء:*\n`;
-      list.forEach((r, i) => { msg += `${i + 1}. ${r.client_name} (${r.visit_status})\n`; });
+      list.forEach((r, i) => { msg += `${i + 1}. ${r.client_name} - ${r.sector || ''} (${r.visit_status})\n`; });
 
       generatedMessage = msg;
       document.getElementById('messageOutput').textContent = generatedMessage;
-      document.getElementById('successMsg').textContent = '✅ تم تجهيز رسالة تمام زيارات المنشط شاملة المستهدف!';
+      document.getElementById('successMsg').textContent = '✅ تم تجهيز رسالة تمام زيارات المنشط (بدون تكرار مع مراعاة المنطقة)!';
       showView('result');
     } catch (err) {
       loader.style.display = 'none'; alert('❌ خطأ في جلب البيانات');
     }
   }
 
+  // تصدير الإكسيل (مع منع التكرار حسب التاريخ+المنشط+المنطقة+العميل)
   async function exportToExcel() {
     const dateVal = document.getElementById('histDate').value;
     if (!dateVal) { alert('اختر التاريخ أولاً'); return; }
@@ -1590,14 +1600,7 @@
       loader.style.display = 'none';
       if (error) throw error;
 
-      const seen = new Set();
-      const positives = (rows || []).filter(r => {
-        if (!(r.visit_status || '').includes('ايجاب')) return false;
-        const key = `${r.visit_date}|${r.promoter}|${r.client_name}|${r.asc1_unit || ''}|${r.asc2_unit || ''}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
+      const positives = deduplicateVisits((rows || []).filter(r => (r.visit_status || '').includes('ايجاب')));
 
       if (positives.length === 0) {
         alert('لا توجد زيارات إيجابية لتصديرها في هذا التاريخ');
