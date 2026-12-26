@@ -74,7 +74,7 @@
 <body>
 
 <div class="container">
-  <h2>📋 متابعة زيارات ونواقص العملاء - الصعيد <small style="color:#16a34a">(نسخة 5)</small></h2>
+  <h2>📋 متابعة زيارات ونواقص العملاء - الصعيد <small style="color:#16a34a">(نسخة 6)</small></h2>
 
   <!-- شاشة تسجيل الدخول -->
   <div id="loginSection" class="login-box">
@@ -2087,5 +2087,28 @@
 })();
 </script>
 
+<script>
+// دخول تلقائي بمجرد كتابة كلمة المرور الصحيحة
+(function () {
+  const user = document.getElementById('loginUsername');
+  const pass = document.getElementById('loginPassword');
+  const form = document.getElementById('loginForm');
+  let timer;
+  function check() {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const u = user.value.trim(), p = pass.value.trim();
+      if (!u || p.length < 3 || currentUser || document.getElementById('loginBtn').disabled) return;
+      try {
+        const { data } = await db.from('users').select('username').eq('username', u).eq('password', p).maybeSingle();
+        // تجاهل النتيجة لو تغير المكتوب أو تم الدخول بالفعل
+        if (data && !currentUser && u === user.value.trim() && p === pass.value.trim()) form.requestSubmit();
+      } catch (e) {}
+    }, 600);
+  }
+  user.addEventListener('input', check);
+  pass.addEventListener('input', check);
+})();
+</script>
 </body>
 </html>
