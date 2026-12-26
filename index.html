@@ -74,7 +74,7 @@
 <body>
 
 <div class="container">
-  <h2>📋 متابعة زيارات ونواقص العملاء - الصعيد <small style="color:#16a34a">(نسخة 6)</small></h2>
+  <h2>📋 متابعة زيارات ونواقص العملاء - الصعيد <small style="color:#16a34a">(نسخة 8)</small></h2>
 
   <!-- شاشة تسجيل الدخول -->
   <div id="loginSection" class="login-box">
@@ -887,7 +887,7 @@
     document.getElementById('navAdmin').style.display = (isAdmin || isSupervisor) ? 'block' : 'none';
     document.getElementById('exportExcelBtn').style.display = (isAdmin || isSupervisor) ? 'block' : 'none';
 
-    document.getElementById('admTabTargets').style.display = isAdmin ? 'block' : 'none';
+    document.getElementById('admTabTargets').style.display = (isAdmin || isSupervisor) ? 'block' : 'none';
     document.getElementById('admTabUsers').style.display = isAdmin ? 'block' : 'none';
     document.getElementById('availScopeGroup').style.display = isAdmin ? 'block' : 'none';
 
@@ -972,7 +972,7 @@
 
   function showAdminTab(tab) {
     const role = (currentUser && currentUser.role || 'user').toLowerCase();
-    if (role !== 'admin' && (tab === 'targets' || tab === 'users')) return;
+    if (role !== 'admin' && tab === 'users') return;
 
     document.getElementById('admTabStats').classList.toggle('active', tab === 'stats');
     document.getElementById('admTabAvail').classList.toggle('active', tab === 'avail');
@@ -1299,7 +1299,11 @@
       let usersQuery = db.from('users').select('*').eq('role', 'user').order('supervisor', { ascending: true });
       let targetsQuery = db.from('targets').select('*');
 
-      if (activeRegion !== 'all') {
+      const isSup = (currentUser.role || '').toLowerCase() === 'supervisor';
+      if (isSup) {
+        usersQuery = usersQuery.eq('supervisor', currentUser.supervisor);
+        targetsQuery = targetsQuery.eq('supervisor', currentUser.supervisor);
+      } else if (activeRegion !== 'all') {
         usersQuery = usersQuery.eq('region', activeRegion);
         targetsQuery = targetsQuery.eq('region_key', activeRegion);
       }
@@ -1317,10 +1321,10 @@
         if (u.promoter) teams[sup].push({ name: u.promoter, reg: u.region || findRegionKeyBySupervisor(sup) });
       });
 
-      let html = `<table><thead><tr><th>المنشط</th><th>السبت</th><th>الأحد</th><th>الإثنين</th><th>الثلاثاء</th><th>الأربعاء</th><th>الخميس</th></tr></thead><tbody>`;
+      let html = `<table><thead><tr><th>المنشط</th><th>السبت</th><th>الأحد</th><th>الإثنين</th><th>الثلاثاء</th><th>الأربعاء</th><th>الخميس</th><th>إجمالي الأسبوع</th></tr></thead><tbody>`;
       for (const [sup, promoters] of Object.entries(teams)) {
         const supReg = promoters[0] ? promoters[0].reg : 'center';
-        html += `<tr class="sup-row"><td colspan="7" style="text-align:right;">👨‍💼 ${sup} (${supReg === 'south' ? 'جنوب' : 'وسط'})</td></tr>`;
+        html += `<tr class="sup-row"><td colspan="7" style="text-align:right;">👨‍💼 ${sup} (${supReg === 'south' ? 'جنوب' : 'وسط'})</td><td class="sup-total" data-sup="${sup}"></td></tr>`;
         promoters.forEach(item => {
           const p = item.name;
           const t = targetMap[p] || {};
@@ -1333,18 +1337,34 @@
             <td><input type="number" min="0" max="50" class="day-inp tue-inp" value="${t.tue_target ?? d}"></td>
             <td><input type="number" min="0" max="50" class="day-inp wed-inp" value="${t.wed_target ?? d}"></td>
             <td><input type="number" min="0" max="50" class="day-inp thu-inp" value="${t.thu_target ?? d}"></td>
+            <td class="week-total" style="font-weight:bold;"></td>
           </tr>`;
         });
       }
       html += `</tbody></table>`;
       wrap.innerHTML = html;
+
+      wrap.oninput = updateWeekTotals;
+      updateWeekTotals();
     } catch (err) {
       loader.style.display = 'none';
       wrap.innerHTML = `<div style="color:red; text-align:center;">خطأ في تحميل المستهدفات</div>`;
     }
   }
 
+  function updateWeekTotals() {
+    const sums = {};
+    document.querySelectorAll('.target-row').forEach(tr => {
+      let week = 0;
+      tr.querySelectorAll('.day-inp').forEach(i => week += parseInt(i.value, 10) || 0);
+      tr.querySelector('.week-total').textContent = week;
+      sums[tr.dataset.sup] = (sums[tr.dataset.sup] || 0) + week;
+    });
+    document.querySelectorAll('.sup-total').forEach(td => td.textContent = sums[td.dataset.sup] || 0);
+  }
+
   async function saveAllTargets() {
+    if (!['admin', 'supervisor'].includes((currentUser.role || '').toLowerCase())) return;
     const trs = document.querySelectorAll('.target-row');
     const rows = [];
     trs.forEach(tr => {
